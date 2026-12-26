@@ -22,7 +22,7 @@ clean:
 	mesen $<
 
 $(BUILD_DIR)/%.nes: $(BUILD_DIR)/%.o
-	$(LD) $(LDFLAGS) $< -o $@
+	$(LD) $(LDFLAGS) --dbgfile $(basename $<).dbg --mapfile $(basename $<).map $^ -o $@
 
 $(BUILD_DIR)/%.o: $(SRC_DIR)/%.asm tiles.chr | $(BUILD_DIR)
 	$(AS) $(ASFLAGS) $< -o $@
