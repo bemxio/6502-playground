@@ -272,7 +272,21 @@ OAM_BUFFER = $0200 ; OAM buffer address in RAM
 
             keys_to_ascii_bit:
                 lsr ; shift right to check next bit
-                bcs keys_to_ascii_found ; jump if pressed key found
+                bcc keys_to_ascii_bit_end ; jump if pressed key not found
+
+                cpx #0 ; check if row is 0
+                bne :+ ; if not, skip to next check
+
+                cpy #7 ; check if bit is 7 (RSHIFT key)
+                beq keys_to_ascii_bit_end ; go to end of loop if it is
+            :
+                cpx #7 ; check if row is 7
+                bne :+ ; if not, skip to next check
+
+                cpy #8 ; check if bit is 8 (LSHIFT key)
+                beq keys_to_ascii_bit_end ; go to end of loop if it is
+            :
+                jmp keys_to_ascii_found ; jump if pressed key found
 
                 keys_to_ascii_bit_end:
                     dey ; decrement bit counter
@@ -302,17 +316,17 @@ OAM_BUFFER = $0200 ; OAM buffer address in RAM
 
             lda keys ; load keyboard state in row 0
             and #%00000010 ; mask RSHIFT key bit
-            beq keys_to_ascii_not_shifted ; jump if key is not pressed
+            bne keys_to_ascii_shifted ; jump if key is pressed
 
             lda keys + 7 ; load keyboard state in row 7
             and #%00000001 ; mask LSHIFT key bit
-            beq keys_to_ascii_not_shifted ; jump if key is not pressed
+            bne keys_to_ascii_shifted ; jump if key is pressed
 
-            lda ascii_lookup_shift, y ; load ASCII code from shifted lookup table
+            lda ascii_lookup, y ; load ASCII code from lookup table
             jmp keys_to_ascii_store ; skip to storing pressed key
 
-            keys_to_ascii_not_shifted:
-                lda ascii_lookup, y ; load ASCII code from lookup table
+            keys_to_ascii_shifted:
+                lda ascii_lookup_shift, y ; load ASCII code from shifted lookup table
 
             keys_to_ascii_store:
                 sta pressed_key ; store inside pressed key variable
