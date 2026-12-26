@@ -36,9 +36,8 @@ OAM_BUFFER = $0200 ; OAM buffer address in RAM
 .segment "ZEROPAGE"
     temp: .res 1 ; temporary variable, used for various purposes
 
-    pressed_key: .res 1 ; currently pressed key as ASCII
-    keys: .res 9 ; current keyboard state for each row
-    prev_keys: .res 9 ; previous keyboard state for each row
+    ascii: .res 1 ; currently pressed key as ASCII
+    state: .res 9 ; current keyboard state for each row
 
 .segment "CODE"
     ; interrupt handlers
@@ -149,8 +148,8 @@ OAM_BUFFER = $0200 ; OAM buffer address in RAM
     on_vblank:
         pha ; push accumulator onto stack
 
-        jsr read_keyboard ; read keyboard state into matrix
-        jsr keys_to_ascii ; convert keyboard matrix to ASCII code
+        jsr read_keyboard ; read keyboard state
+        jsr state_to_ascii ; convert keyboard state to ASCII code
 
         ; show pressed key on screen
         lda PPU_STATUS ; reset address latch
@@ -161,7 +160,7 @@ OAM_BUFFER = $0200 ; OAM buffer address in RAM
         lda #$20 ; low byte of address
         sta PPU_ADDR ; send value to PPU address register
 
-        lda pressed_key ; load currently pressed key into accumulator
+        lda ascii ; load currently pressed key into accumulator
         sta PPU_DATA ; send value to PPU data register
 
         ; reset scroll position
@@ -189,7 +188,7 @@ OAM_BUFFER = $0200 ; OAM buffer address in RAM
 
     wait_50_cycles:
         nop ; do nothing
-        ldy #7 ; 7 iterations (2 (DEY) + 3 (BNE) = 5 cycles per iteration) 
+        ldy #7 ; 7 iterations (2 (DEY) + 3 (BNE) = 5 cycles per iteration)
 
         wait_50_cycles_loop:
             dey ; decrement counter
@@ -198,7 +197,7 @@ OAM_BUFFER = $0200 ; OAM buffer address in RAM
         rts ; return from subroutine
 
     read_keyboard:
-        ; enable and reset keyboard matrix
+        ; enable and reset keyboard state
         lda #%00000101 ; row 0, column 0
         sta KB_CTRL ; send value to keyboard control register
 
@@ -223,7 +222,7 @@ OAM_BUFFER = $0200 ; OAM buffer address in RAM
             .endrep
 
             and #$f0 ; mask out lower nibble
-            sta keys, x ; store value in keyboard matrix
+            sta state, x ; store value in keyboard state
 
             ; select second column
             lda #%00000110 ; current row, column 1
@@ -237,68 +236,56 @@ OAM_BUFFER = $0200 ; OAM buffer address in RAM
             lsr ; shift right by 1 bit
             and #$0f ; mask out upper nibble
 
-            ora keys, x ; combine with first column data
+            ora state, x ; combine with first column data
 
             eor #$ff ; invert bits
-            sta keys, x ; store value in keyboard matrix
+            sta state, x ; store value in keyboard state
 
             inx ; increment row counter
 
             cpx #9 ; check if all rows have been read
             bne read_keyboard_loop ; loop if not done
 
-        ; copy current keyboard state to previous keyboard state
-        ldx #0 ; row counter
-
-        read_keyboard_copy:
-            lda keys, x ; load current keyboard state
-            sta prev_keys, x ; store in previous keyboard state
-
-            inx ; increment row counter
-
-            cpx #9 ; check if all rows have been copied
-            bne read_keyboard_copy ; loop if not done
-
         rts ; return from subroutine
 
-    keys_to_ascii:
+    state_to_ascii:
         ldx #0 ; row counter
 
-        keys_to_ascii_row:
-            lda keys, x ; load keyboard state in row
-            beq keys_to_ascii_row_end ; skip if no keys pressed
+        state_to_ascii_row:
+            lda state, x ; load keyboard state in row
+            beq state_to_ascii_row_end ; skip if no key pressed
 
             ldy #8 ; bit counter
 
-            keys_to_ascii_bit:
+            state_to_ascii_bit:
                 lsr ; shift right to check next bit
-                bcc keys_to_ascii_bit_end ; jump if pressed key not found
+                bcc state_to_ascii_bit_end ; jump if pressed key not found
 
                 cpx #0 ; check if row is 0
                 bne :+ ; if not, skip to next check
 
                 cpy #7 ; check if bit is 7 (RSHIFT key)
-                beq keys_to_ascii_bit_end ; go to end of loop if it is
+                beq state_to_ascii_bit_end ; go to end of loop if it is
             :
                 cpx #7 ; check if row is 7
                 bne :+ ; if not, skip to next check
 
                 cpy #8 ; check if bit is 8 (LSHIFT key)
-                beq keys_to_ascii_bit_end ; go to end of loop if it is
+                beq state_to_ascii_bit_end ; go to end of loop if it is
             :
-                jmp keys_to_ascii_found ; jump if pressed key found
+                jmp state_to_ascii_found ; jump if pressed key found
 
-                keys_to_ascii_bit_end:
+                state_to_ascii_bit_end:
                     dey ; decrement bit counter
-                    bne keys_to_ascii_bit ; loop if not done
+                    bne state_to_ascii_bit ; loop if not done
 
-            keys_to_ascii_row_end:
+            state_to_ascii_row_end:
                 inx ; increment row counter
 
                 cpx #9 ; check if all rows have been checked
-                bne keys_to_ascii_row ; loop if not done
+                bne state_to_ascii_row ; loop if not done
 
-        keys_to_ascii_found:
+        state_to_ascii_found:
             txa ; transfer row number to accumulator
 
             .repeat 3 ; multiply row number by 8
@@ -314,27 +301,27 @@ OAM_BUFFER = $0200 ; OAM buffer address in RAM
             tay ; transfer result to Y register
             dey ; decrement Y by 1 to adjust for 0-based indexing
 
-            lda keys ; load keyboard state in row 0
+            lda state ; load keyboard state in row 0
             and #%00000010 ; mask RSHIFT key bit
-            bne keys_to_ascii_shifted ; jump if key is pressed
+            bne state_to_ascii_shifted ; jump if key is pressed
 
-            lda keys + 7 ; load keyboard state in row 7
+            lda state + 7 ; load keyboard state in row 7
             and #%00000001 ; mask LSHIFT key bit
-            bne keys_to_ascii_shifted ; jump if key is pressed
+            bne state_to_ascii_shifted ; jump if key is pressed
 
             lda ascii_lookup, y ; load ASCII code from lookup table
-            jmp keys_to_ascii_store ; skip to storing pressed key
+            jmp state_to_ascii_store ; skip to storing pressed key
 
-            keys_to_ascii_shifted:
+            state_to_ascii_shifted:
                 lda ascii_lookup_shift, y ; load ASCII code from shifted lookup table
 
-            keys_to_ascii_store:
-                sta pressed_key ; store inside pressed key variable
+            state_to_ascii_store:
+                sta ascii ; store inside pressed key variable
 
         rts ; return from subroutine
 
 .segment "RODATA"
-    ; lookup tables for converting keyboard matrix to ASCII
+    ; lookup tables for converting keyboard state to ASCII
     ascii_lookup:
         .byte $5d, $5b, $0a, $00, $00, $a5, $00, $00 ; ']', '[', RETURN, F8, STOP, '¥', RSHIFT, KANA
         .byte $3b, $3a, $40, $00, $5e, $2d, $2f, $5f ; ';', ':', '@', F7, '^', '-', '/', '_'
